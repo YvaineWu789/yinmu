@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="yinmu_launcher_background">#FDF7F0</color>
+    <item type="mipmap" name="yinmu_launcher">@mipmap/yinmu_artwork</item>
+</resources>
