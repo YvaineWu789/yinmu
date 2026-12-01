@@ -2,6 +2,14 @@
 
 隐幕是一款安卓系统的字幕遮挡工具。它在视频 App 上方显示可移动、可缩放的遮挡条，适合想练习听力或暂时遮住画面内中文字幕的用户。应用可离线运行。
 
+## 下载安装
+
+**[点击下载隐幕 v2.0 APK](https://github.com/YvaineWu789/yinmu/releases/download/v2.0/yinmu-v2.0-debug.apk)**
+
+适用于 Android 7.0 及以上设备，当前提供 debug 测试安装包。用手机打开链接，下载后点击 APK 文件，按系统提示允许本次安装即可。
+
+[查看 v2.0 发布说明](https://github.com/YvaineWu789/yinmu/releases/tag/v2.0)
+
 ## 使用方法
 
 1. 打开隐幕，点「打开悬浮窗」。首次使用时，根据系统提示开启「允许在其他应用上层显示」，然后返回。
