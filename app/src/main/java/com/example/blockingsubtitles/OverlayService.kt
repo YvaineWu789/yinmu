@@ -54,7 +54,7 @@ class OverlayService : Service() {
     private val placements by lazy { getSharedPreferences("cover_placement", Context.MODE_PRIVATE) }
     private var placementOrientation: Orientation? = null
     private var placementChanged = false
-    private var coverBounds = Rect()
+    private val coverBounds = Rect()
     private var drag: Drag? = null
     private var centerSnap: HorizontalCenterSnap? = null
 
@@ -205,28 +205,9 @@ class OverlayService : Service() {
         val next = Rect(gesture.bounds)
         val corner = gesture.corner
         if (corner == null) {
-            val maxLeft = (screen.width - next.width()).coerceAtLeast(0)
-            val rawLeft = next.left + dx
-            val centeredLeft = centerLeft(screen, next.width())
-            val left = (centerSnap?.align(rawLeft.toFloat(), centeredLeft) ?: rawLeft.toFloat())
-                .roundToInt().coerceIn(0, maxLeft)
-            val top = (next.top + dy).coerceIn(0, (screen.height - next.height()).coerceAtLeast(0))
-            next.offsetTo(left, top)
-            centered = centerSnap?.isSnapped == true
+            moveCover(next, screen, dx, dy)
         } else {
-            val minWidth = minOf(dp(24), next.width())
-            val minHeight = minOf(dp(6), next.height())
-            if (corner.left) {
-                next.left = (next.left + dx).coerceIn(0, next.right - minWidth)
-            } else {
-                next.right = (next.right + dx).coerceIn(next.left + minWidth, screen.width)
-            }
-            if (corner.top) {
-                next.top = (next.top + dy).coerceIn(0, next.bottom - minHeight)
-            } else {
-                next.bottom = (next.bottom + dy).coerceIn(next.top + minHeight, screen.height)
-            }
-            centered = false
+            resizeCover(next, screen, corner, dx, dy)
         }
         area.set(
             next.left.toFloat() / screen.width,
@@ -238,10 +219,43 @@ class OverlayService : Service() {
         placeWindows()
     }
 
-    private fun endDrag() {
-        val hadGuide = centerSnap?.isSnapped == true
+    // 移动负责居中吸附，缩放负责最小尺寸；保留各自的边界和取整规则。
+    private fun moveCover(next: Rect, screen: Screen, dx: Int, dy: Int) {
+        val maxLeft = (screen.width - next.width()).coerceAtLeast(0)
+        val rawLeft = next.left + dx
+        val centeredLeft = centerLeft(screen, next.width())
+        val left = (centerSnap?.align(rawLeft.toFloat(), centeredLeft) ?: rawLeft.toFloat())
+            .roundToInt().coerceIn(0, maxLeft)
+        val top = (next.top + dy).coerceIn(0, (screen.height - next.height()).coerceAtLeast(0))
+        next.offsetTo(left, top)
+        centered = centerSnap?.isSnapped == true
+    }
+
+    private fun resizeCover(next: Rect, screen: Screen, corner: CoverCorner, dx: Int, dy: Int) {
+        val minWidth = minOf(dp(24), next.width())
+        val minHeight = minOf(dp(6), next.height())
+        if (corner.left) {
+            next.left = (next.left + dx).coerceIn(0, next.right - minWidth)
+        } else {
+            next.right = (next.right + dx).coerceIn(next.left + minWidth, screen.width)
+        }
+        if (corner.top) {
+            next.top = (next.top + dy).coerceIn(0, next.bottom - minHeight)
+        } else {
+            next.bottom = (next.bottom + dy).coerceIn(next.top + minHeight, screen.height)
+        }
+        centered = false
+    }
+
+    // 结束编辑和切换方向使用同一套清理，防止残留拖动快照或吸附参考线。
+    private fun resetDrag() {
         drag = null
         centerSnap?.reset()
+    }
+
+    private fun endDrag() {
+        val hadGuide = centerSnap?.isSnapped == true
+        resetDrag()
         savePlacement()
         if (hadGuide) placeWindows()
     }
@@ -249,8 +263,7 @@ class OverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         savePlacement()
-        drag = null
-        centerSnap?.reset()
+        resetDrag()
         coverDialog?.window?.decorView?.post { placeWindows() }
     }
 
@@ -258,6 +271,15 @@ class OverlayService : Service() {
         val cover = coverDialog?.window ?: return
         val screen = screen() ?: return
         loadPlacement(screen.orientation)
+        updateCoverBounds(screen)
+        setWindowFrame(cover, coverBounds)
+        val editorWindow = editorDialog?.window ?: return
+        val snapX = coverBounds.centerX().takeIf { centerSnap?.isSnapped == true }
+        val frame = editor?.place(coverBounds, screen.width, screen.height, snapX) ?: return
+        setWindowFrame(editorWindow, frame)
+    }
+
+    private fun updateCoverBounds(screen: Screen) {
         val width = (area.width() * screen.width).roundToInt()
             .coerceIn(dp(24).coerceAtMost(screen.width), screen.width)
         val height = (area.height() * screen.height).roundToInt()
@@ -269,11 +291,6 @@ class OverlayService : Service() {
         }
         val top = (area.top * screen.height).roundToInt().coerceIn(0, screen.height - height)
         coverBounds.set(left, top, left + width, top + height)
-        setWindowFrame(cover, coverBounds)
-        val editorWindow = editorDialog?.window ?: return
-        val snapX = coverBounds.centerX().takeIf { centerSnap?.isSnapped == true }
-        val frame = editor?.place(coverBounds, screen.width, screen.height, snapX) ?: return
-        setWindowFrame(editorWindow, frame)
     }
 
     private fun centerLeft(screen: Screen, width: Int) =
@@ -283,8 +300,7 @@ class OverlayService : Service() {
         if (placementOrientation == orientation) return
         savePlacement()
         placementOrientation = orientation
-        drag = null
-        centerSnap?.reset()
+        resetDrag()
         val key = orientation.key
         val left = placements.getFloat("$key.left", 0.12f)
         val top = placements.getFloat("$key.top", 0.77f)
@@ -401,8 +417,7 @@ class OverlayService : Service() {
         val dialog = editorDialog
         editorDialog = null
         editor = null
-        drag = null
-        centerSnap?.reset()
+        resetDrag()
         dialog?.dismiss()
     }
 

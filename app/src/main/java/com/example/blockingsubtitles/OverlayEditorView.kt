@@ -88,17 +88,7 @@ internal class OverlayEditorView(
                 hitSize, hitSize, availableWidth, availableHeight,
             )
         }
-        val closeSize = minOf(px(48), availableWidth, availableHeight)
-        val gap = px(4)
-        val topHandles = handleRects.getValue(CoverCorner.TOP_RIGHT)
-        val bottomHandles = handleRects.getValue(CoverCorner.BOTTOM_RIGHT)
-        val closeTop = when {
-            topHandles.top >= closeSize + gap -> topHandles.top - closeSize - gap
-            bottomHandles.bottom + gap + closeSize <= availableHeight -> bottomHandles.bottom + gap
-            else -> (topHandles.bottom + gap).coerceAtMost(availableHeight - closeSize)
-        }
-        val closeLeft = (cover.right - closeSize).coerceIn(0, availableWidth - closeSize)
-        val closeRect = Rect(closeLeft, closeTop, closeLeft + closeSize, closeTop + closeSize)
+        val closeRect = closeButtonBounds(cover, handleRects, availableWidth, availableHeight)
         val moveRect = centeredBox(
             cover.centerX(), cover.centerY(),
             maxOf(cover.width(), hitSize), maxOf(cover.height(), hitSize),
@@ -122,6 +112,26 @@ internal class OverlayEditorView(
         handleRects.forEach { (corner, rect) -> placeChild(handles.getValue(corner), rect, frame) }
         placeChild(close, closeRect, frame)
         return frame
+    }
+
+    // 关闭按钮独立布局，保留上方优先、空间不足时移到下方的规则。
+    private fun closeButtonBounds(
+        cover: Rect,
+        handleRects: Map<CoverCorner, Rect>,
+        availableWidth: Int,
+        availableHeight: Int,
+    ): Rect {
+        val closeSize = minOf(px(48), availableWidth, availableHeight)
+        val gap = px(4)
+        val topHandles = handleRects.getValue(CoverCorner.TOP_RIGHT)
+        val bottomHandles = handleRects.getValue(CoverCorner.BOTTOM_RIGHT)
+        val closeTop = when {
+            topHandles.top >= closeSize + gap -> topHandles.top - closeSize - gap
+            bottomHandles.bottom + gap + closeSize <= availableHeight -> bottomHandles.bottom + gap
+            else -> (topHandles.bottom + gap).coerceAtMost(availableHeight - closeSize)
+        }
+        val closeLeft = (cover.right - closeSize).coerceIn(0, availableWidth - closeSize)
+        return Rect(closeLeft, closeTop, closeLeft + closeSize, closeTop + closeSize)
     }
 
     private fun installDrag(target: View, corner: CoverCorner?) {

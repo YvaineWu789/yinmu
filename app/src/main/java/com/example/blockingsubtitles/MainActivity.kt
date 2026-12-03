@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +100,8 @@ private fun HomePage() {
     val context = LocalContext.current
     val overlay by OverlayService.state.collectAsState()
     val appName = stringResource(R.string.app_name)
+    // 使用 Compose 的资源入口，避免通过 LocalContext 读取资源触发静态检查错误。
+    val resources = LocalResources.current
     var askingPermission by rememberSaveable { mutableStateOf(false) }
     var choosingColor by rememberSaveable { mutableStateOf(false) }
     var fallbackColor by rememberSaveable { mutableIntStateOf(OverlayService.DEFAULT_COLOR) }
@@ -128,55 +131,33 @@ private fun HomePage() {
     }
 
     if (askingPermission) {
-        AlertDialog(
-            onDismissRequest = { askingPermission = false },
-            title = { Text("开启悬浮窗权限") },
-            text = { Text(stringResource(R.string.overlay_permission_instructions, appName)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    askingPermission = false
-                    try {
-                        settingsLauncher.launch(Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
-                        ))
-                    } catch (_: ActivityNotFoundException) {
-                        message = context.getString(R.string.overlay_permission_settings_missing, appName)
-                    }
-                }) { Text("去设置") }
+        OverlayPermissionDialog(
+            appName = appName,
+            onDismiss = { askingPermission = false },
+            onConfirm = {
+                askingPermission = false
+                try {
+                    settingsLauncher.launch(Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ))
+                } catch (_: ActivityNotFoundException) {
+                    message = resources.getString(R.string.overlay_permission_settings_missing, appName)
+                }
             },
-            dismissButton = { TextButton(onClick = { askingPermission = false }) { Text("取消") } },
         )
     }
 
     if (choosingColor) {
-        AlertDialog(
-            onDismissRequest = { choosingColor = false },
-            title = { Text("选择遮挡颜色") },
-            text = {
-                Column {
-                    coverColors.forEach { (name, color) ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) {
-                                    fallbackColor = color.toArgb()
-                                    choosingColor = false
-                                    if (overlay.isOpen) {
-                                        startCommand(OverlayService.recolorIntent(context, fallbackColor))
-                                    }
-                                }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(Modifier.size(24.dp).background(color, CircleShape).border(1.dp, Rule, CircleShape))
-                            Text(name)
-                        }
-                    }
+        CoverColorDialog(
+            onDismiss = { choosingColor = false },
+            onSelect = { color ->
+                fallbackColor = color
+                choosingColor = false
+                if (overlay.isOpen) {
+                    startCommand(OverlayService.recolorIntent(context, fallbackColor))
                 }
             },
-            confirmButton = { TextButton(onClick = { choosingColor = false }) { Text("取消") } },
         )
     }
 
@@ -187,25 +168,7 @@ private fun HomePage() {
                     .padding(horizontal = 22.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(appName, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                Text("在视频画面上直接调整字幕遮挡条。", color = Muted, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(2.dp))
-                GuideCard(
-                    GuideStep.PERMISSION, "首次使用，开启权限",
-                    "点页底的「打开悬浮窗」。如果系统提示授权，点「去设置」，找到「隐幕」，开启「允许在其他应用上层显示」，然后返回。",
-                )
-                GuideCard(
-                    GuideStep.TAP, "切回视频，轻点遮挡条",
-                    "遮挡条出现后，打开你平时用的视频 App，进入播放画面。轻点遮挡条一次，四角会出现小圆点，右上方会出现「×」。",
-                )
-                GuideCard(
-                    GuideStep.DRAG, "拖到字幕上，再调整大小",
-                    "按住遮挡条中间拖动位置，靠近屏幕中线会自动居中。拖动任一个角的小圆点，直到刚好盖住字幕。",
-                )
-                GuideCard(
-                    GuideStep.CLOSE, "完成调整或关闭",
-                    "再点一次遮挡条中间，就能收起编辑控件。点右上方的「×」，或回到隐幕点「关闭悬浮窗」。横屏和竖屏会分别记住位置和大小，下次打开时自动恢复。",
-                )
+                UsageGuide(appName)
             }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 6.dp, bottom = 12.dp),
@@ -228,6 +191,71 @@ private fun HomePage() {
             }
         }
     }
+}
+
+// 弹窗只负责展示，状态和服务操作留在首页，避免出现两套状态来源。
+@Composable
+private fun OverlayPermissionDialog(appName: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("开启悬浮窗权限") },
+        text = { Text(stringResource(R.string.overlay_permission_instructions, appName)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("去设置") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun CoverColorDialog(onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择遮挡颜色") },
+        text = {
+            Column {
+                coverColors.forEach { (name, color) ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) {
+                                onSelect(color.toArgb())
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(24.dp).background(color, CircleShape).border(1.dp, Rule, CircleShape))
+                        Text(name)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun UsageGuide(appName: String) {
+    Text(appName, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+    Text("在视频画面上直接调整字幕遮挡条。", color = Muted, style = MaterialTheme.typography.bodyLarge)
+    Spacer(Modifier.height(2.dp))
+    GuideCard(
+        GuideStep.PERMISSION, "首次使用，开启权限",
+        "点页底的「打开悬浮窗」。如果系统提示授权，点「去设置」，找到「隐幕」，开启「允许在其他应用上层显示」，然后返回。",
+    )
+    GuideCard(
+        GuideStep.TAP, "切回视频，轻点遮挡条",
+        "遮挡条出现后，打开你平时用的视频 App，进入播放画面。轻点遮挡条一次，四角会出现小圆点，右上方会出现「×」。",
+    )
+    GuideCard(
+        GuideStep.DRAG, "拖到字幕上，再调整大小",
+        "按住遮挡条中间拖动位置，靠近屏幕中线会自动居中。拖动任一个角的小圆点，直到刚好盖住字幕。",
+    )
+    GuideCard(
+        GuideStep.CLOSE, "完成调整或关闭",
+        "再点一次遮挡条中间，就能收起编辑控件。点右上方的「×」，或回到隐幕点「关闭悬浮窗」。横屏和竖屏会分别记住位置和大小，下次打开时自动恢复。",
+    )
 }
 
 @Composable
